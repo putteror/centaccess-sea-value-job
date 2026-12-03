@@ -48,6 +48,7 @@ type DeviceItem struct {
 	IPAddress               string `json:"ipAddress,omitempty"`
 	Status                  string `json:"status,omitempty"`
 	IsOT                    bool   `json:"isOt"`
+	IsHelp                  bool   `json:"isHelp"`
 	Enabled                 bool   `json:"enabled"`
 	AttendanceLastSyncTime  string `json:"attendanceLastSyncTime,omitempty"`
 	HelpLastSyncTime        string `json:"helpLastSyncTime,omitempty"`

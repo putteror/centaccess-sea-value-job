@@ -159,6 +159,9 @@ func (s *diagnosticServiceImpl) PreviewAttendance(ctx context.Context, start, en
 		}
 
 		for _, item := range resDataArr.Data {
+			if s.deviceService.IsHelpDevice(item.DeviceName, item.DeviceID) {
+				continue
+			}
 			if !s.deviceService.IsOTDevice(item.DeviceName, item.DeviceID) {
 				nonOTCount++
 			}
@@ -229,6 +232,9 @@ func (s *diagnosticServiceImpl) PreviewOvertime(ctx context.Context, start, end 
 		}
 
 		for _, item := range resDataArr.Data {
+			if s.deviceService.IsHelpDevice(item.DeviceName, item.DeviceID) {
+				continue
+			}
 			if s.deviceService.IsOTDevice(item.DeviceName, item.DeviceID) {
 				otCount++
 			}

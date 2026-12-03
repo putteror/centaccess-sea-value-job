@@ -2,35 +2,36 @@
   "httpPort": "9090",
   "exportBaseDir": "./data",
   "logLevel": "info",
-  "appToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VybmFtZSI6ImRlbW9fYWRtaW4iLCJhY2NvdW50SWQiOiJhMzBjYzhlYy1jZDFjLTQyYTQtYjE4My1hODJlMzllNDgzZGUiLCJ0ZW5hbnRJZCI6IjkyYjZiNGNhLTkxMDgtNDkxNC1iOGY4LTVjNGQ5NDQwYWMxZSIsInRlbmFudE5hbWUiOiJERU1PIiwidGVuYW50TGV2ZWwiOiIiLCJyb2xlIjoiQURNSU4iLCJkZWZhdWx0RGFzaGJvYXJkIjoiY29yZSIsImlzQWxsQnJhbmNoZXMiOnRydWUsImV4cCI6MTc5MzU5MzMwNiwiaWF0IjoxNzkzNTA2OTA2fQ.zNrM6saEwHatMe6ECd6VmG2tLISzbIUk8SYeWL4z7FI",
+  "appToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VybmFtZSI6ImFkbWluIiwiYWNjb3VudElkIjoiZjk1NmE1MWQtNTA2My00M2VjLWE0MzUtNDNkYWZhODJiYmMzIiwidGVuYW50SWQiOiJhOWFkMWRjYi05NzgzLTQwOTEtOTkyOC1lYzVkODA5NTI5ZGQiLCJ0ZW5hbnROYW1lIjoiU2VhVmFsdWUiLCJ0ZW5hbnRMZXZlbCI6IiIsInJvbGUiOiJBRE1JTiIsImRlZmF1bHREYXNoYm9hcmQiOiJjb3JlIiwiaXNBbGxCcmFuY2hlcyI6dHJ1ZSwiZXhwIjoxNzk2MzY5NTM4LCJpYXQiOjE3OTYyODMxMzh9.UPZp2ymcEFcrmgHH1gspMGWFKviPyEIJiCTiIbNWJNM",
   "schedules": [
     {
       "id": "sch_att_1",
       "name": "Attendance \u0026 OT Gate - Every 2 Hours",
       "type": "attendance",
       "cronSchedule": "*/1 * * * *",
-      "enabled": true
+      "enabled": false,
+      "lastRunAt": "2026-11-02T11:38:00+07:00"
     },
     {
       "id": "sch_att_2",
       "name": "Attendance \u0026 OT Gate - Daily Morning (05:30)",
       "type": "attendance",
       "cronSchedule": "30 5 * * *",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "sch_help_1",
       "name": "Help Records - Daily Sync (23:00)",
       "type": "help",
       "cronSchedule": "0 23 * * *",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "sch_people_1",
       "name": "People Excel - Auto Scan (15m)",
       "type": "people",
       "cronSchedule": "*/15 * * * *",
-      "enabled": true
+      "enabled": false
     }
   ],
   "jobs": {
@@ -43,8 +44,12 @@
         "11"
       ],
       "excludeDeviceIds": [
-        "9876ea27-8550-4d0f-90e1-f57f5dfa5df5",
-        "5a2e0d16-b743-4b88-b2f7-af7c89d75411"
+        "61adebe1-8e3d-4c85-be9a-9cae95ccc9db",
+        "abb0d290-27a8-405f-be0a-4b9fb872eadf"
+      ],
+      "excludeDeviceCodes": [
+        "U2-IN-WH-02",
+        "U2-IN-WH-01"
       ]
     },
     "overtime": {
@@ -55,8 +60,12 @@
         "11"
       ],
       "targetDeviceIds": [
-        "9876ea27-8550-4d0f-90e1-f57f5dfa5df5",
-        "5a2e0d16-b743-4b88-b2f7-af7c89d75411"
+        "61adebe1-8e3d-4c85-be9a-9cae95ccc9db",
+        "abb0d290-27a8-405f-be0a-4b9fb872eadf"
+      ],
+      "targetDeviceCodes": [
+        "U2-IN-WH-02",
+        "U2-IN-WH-01"
       ]
     },
     "help": {

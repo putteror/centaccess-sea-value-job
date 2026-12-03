@@ -630,5 +630,160 @@ func TestSyncHelpFiltersCheckInAndCheckOut(t *testing.T) {
 	}
 }
 
+func TestSyncAndExportSkipEmptyPersonCode(t *testing.T) {
+	cfg := &config.Config{
+		Jobs: config.JobsConfig{
+			Attendance: config.AttendanceJobConfig{
+				ExcludeDeviceNames: []string{"OT"},
+			},
+			Overtime: config.OvertimeJobConfig{
+				TargetDeviceNames: []string{"OT"},
+			},
+		},
+	}
+
+	now := time.Now()
+	inTime := now.Add(-2 * time.Hour)
+	outTime := now.Add(-1 * time.Hour)
+
+	mockClient := &mockCentAccessClientWithHelp{
+		mockCentAccessClient: mockCentAccessClient{
+			records: []model.AccessRecord{
+				{
+					PersonID:                "uuid-no-code",
+					PersonCode:              "",
+					Result:                  "SUCCESS",
+					RecordTime:              now.Add(-30 * time.Minute),
+					AccessControlDeviceName: "Main Gate",
+				},
+				{
+					PersonID:                "uuid-valid",
+					PersonCode:              "EMP001",
+					Result:                  "SUCCESS",
+					RecordTime:              now.Add(-20 * time.Minute),
+					AccessControlDeviceName: "Main Gate",
+				},
+			},
+		},
+		helpRecords: []model.HelpRecord{
+			{
+				PersonID:                "uuid-help-no-code",
+				PersonCode:              "",
+				CheckInTime:             &inTime,
+				CheckOutTime:            &outTime,
+				AccessControlDeviceName: "Gate Help",
+			},
+			{
+				PersonID:                "uuid-help-valid",
+				PersonCode:              "HELP001",
+				CheckInTime:             &inTime,
+				CheckOutTime:            &outTime,
+				AccessControlDeviceName: "Gate Help",
+			},
+		},
+	}
+
+	mockStore := &mockStorage{}
+	attService := NewAttendanceSyncService(cfg, mockClient, mockStore)
+	helpService := NewHelpSyncService(cfg, mockClient, mockStore)
+	ctx := context.Background()
+
+	if err := attService.SyncAttendance(ctx, time.Time{}, time.Time{}, true); err != nil {
+		t.Fatalf("SyncAttendance error: %v", err)
+	}
+	if len(mockStore.writtenAttendance) != 1 || mockStore.writtenAttendance[0].PersonCode != "EMP001" {
+		t.Fatalf("expected only EMP001 in writtenAttendance, got %+v", mockStore.writtenAttendance)
+	}
+
+	attExport, err := attService.ExportAttendanceTXT(ctx, time.Time{}, time.Time{}, nil)
+	if err != nil {
+		t.Fatalf("ExportAttendanceTXT error: %v", err)
+	}
+	if attExport.RecordCount != 1 {
+		t.Errorf("expected 1 attendance export record, got %d", attExport.RecordCount)
+	}
+	if strings.Contains(string(attExport.Content), "uuid-no-code") || !strings.Contains(string(attExport.Content), "EMP001") {
+		t.Errorf("unexpected attendance export content: %s", string(attExport.Content))
+	}
+
+	helpExport, err := helpService.ExportHelpTXT(ctx, time.Time{}, time.Time{}, nil)
+	if err != nil {
+		t.Fatalf("ExportHelpTXT error: %v", err)
+	}
+	if helpExport.RecordCount != 1 {
+		t.Errorf("expected 1 help export record, got %d", helpExport.RecordCount)
+	}
+	if strings.Contains(string(helpExport.Content), "uuid-help-no-code") || !strings.Contains(string(helpExport.Content), "HELP001") {
+		t.Errorf("unexpected help export content: %s", string(helpExport.Content))
+	}
+}
+
+func TestSyncAndExportExcludesIsHelpDevices(t *testing.T) {
+	cfg := &config.Config{
+		Devices: []model.DeviceItem{
+			{ID: "DEV_ATT", Name: "Gate Normal", Code: "N01", IsOT: false, IsHelp: false, Enabled: true},
+			{ID: "DEV_OT", Name: "Gate OT", Code: "OT01", IsOT: true, IsHelp: false, Enabled: true},
+			{ID: "DEV_HELP", Name: "Gate Help Only", Code: "H01", IsOT: false, IsHelp: true, Enabled: true},
+		},
+		Jobs: config.JobsConfig{
+			Attendance: config.AttendanceJobConfig{
+				ExcludeDeviceIDs: []string{"DEV_OT"},
+			},
+			Overtime: config.OvertimeJobConfig{
+				TargetDeviceIDs: []string{"DEV_OT"},
+			},
+		},
+	}
+
+	now := time.Now()
+	mockClient := &mockCentAccessClient{
+		records: []model.AccessRecord{
+			{PersonCode: "EMP_ATT", Result: "SUCCESS", RecordTime: now.Add(-30 * time.Minute), AccessControlDeviceID: "DEV_ATT", AccessControlDeviceName: "Gate Normal"},
+			{PersonCode: "EMP_OT", Result: "SUCCESS", RecordTime: now.Add(-20 * time.Minute), AccessControlDeviceID: "DEV_OT", AccessControlDeviceName: "Gate OT"},
+			{PersonCode: "EMP_HELP", Result: "SUCCESS", RecordTime: now.Add(-10 * time.Minute), AccessControlDeviceID: "DEV_HELP", AccessControlDeviceName: "Gate Help Only"},
+		},
+	}
+
+	mockStore := &mockStorage{}
+	attService := NewAttendanceSyncService(cfg, mockClient, mockStore)
+	devService := NewDeviceService(cfg, nil)
+	ctx := context.Background()
+
+	if !devService.IsHelpDevice("Gate Help Only", "DEV_HELP", "H01") {
+		t.Errorf("expected DEV_HELP to be identified as Help device")
+	}
+	if devService.IsHelpDevice("Gate Normal", "DEV_ATT", "N01") {
+		t.Errorf("expected DEV_ATT not to be identified as Help device")
+	}
+
+	if err := attService.SyncAttendance(ctx, time.Time{}, time.Time{}, true); err != nil {
+		t.Fatalf("SyncAttendance error: %v", err)
+	}
+	if len(mockStore.writtenAttendance) != 1 || mockStore.writtenAttendance[0].PersonCode != "EMP_ATT" {
+		t.Fatalf("expected only EMP_ATT in attendance, got %+v", mockStore.writtenAttendance)
+	}
+	if len(mockStore.writtenOvertime) != 1 || mockStore.writtenOvertime[0].PersonCode != "EMP_OT" {
+		t.Fatalf("expected only EMP_OT in overtime, got %+v", mockStore.writtenOvertime)
+	}
+
+	attExport, err := attService.ExportAttendanceTXT(ctx, time.Time{}, time.Time{}, nil)
+	if err != nil {
+		t.Fatalf("ExportAttendanceTXT error: %v", err)
+	}
+	if attExport.RecordCount != 1 || strings.Contains(string(attExport.Content), "EMP_HELP") {
+		t.Errorf("expected EMP_HELP to be excluded from ExportAttendanceTXT, got %s", string(attExport.Content))
+	}
+
+	otExport, err := attService.ExportOvertimeTXT(ctx, time.Time{}, time.Time{}, nil)
+	if err != nil {
+		t.Fatalf("ExportOvertimeTXT error: %v", err)
+	}
+	if otExport.RecordCount != 1 || strings.Contains(string(otExport.Content), "EMP_HELP") {
+		t.Errorf("expected EMP_HELP to be excluded from ExportOvertimeTXT, got %s", string(otExport.Content))
+	}
+}
+
+
+
 
 

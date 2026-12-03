@@ -30,6 +30,7 @@ type ConfigHandler struct {
 	syncOrchestrator  service.SyncOrchestratorService
 	deptRuleService   port.DepartmentRuleService
 	scheduler         *appcron.Scheduler
+	exportJobs        *exportJobStore
 }
 
 func NewConfigHandler(
@@ -51,6 +52,7 @@ func NewConfigHandler(
 		syncOrchestrator:  syncOrchestrator,
 		deptRuleService:   deptRuleService,
 		scheduler:         scheduler,
+		exportJobs:        newExportJobStore(),
 	}
 }
 
@@ -362,10 +364,7 @@ type ExportTXTRequest struct {
 	DeviceIDs []string `json:"deviceIds"`
 }
 
-func (h *ConfigHandler) ExportTXTFile(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-
+func decodeExportTXTRequest(r *http.Request) ExportTXTRequest {
 	var req ExportTXTRequest
 	if r.Method == http.MethodPost && strings.Contains(r.Header.Get("Content-Type"), "application/json") {
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -383,22 +382,29 @@ func (h *ConfigHandler) ExportTXTFile(w http.ResponseWriter, r *http.Request) {
 	if len(req.DeviceIDs) == 0 && r.URL.Query().Get("deviceIds") != "" {
 		req.DeviceIDs = strings.Split(r.URL.Query().Get("deviceIds"), ",")
 	}
+	return req
+}
 
+func (h *ConfigHandler) runExportTXT(ctx context.Context, req ExportTXTRequest) (*service.ExportResult, error) {
 	start, end := parseExplicitTimeRange(req.Start, req.End)
 	serviceType := strings.ToLower(strings.TrimSpace(req.Service))
 
-	var result *service.ExportResult
-	var err error
-
 	switch serviceType {
 	case "help":
-		result, err = h.helpService.ExportHelpTXT(ctx, start, end, req.DeviceIDs)
+		return h.helpService.ExportHelpTXT(ctx, start, end, req.DeviceIDs)
 	case "overtime":
-		result, err = h.attendanceService.ExportOvertimeTXT(ctx, start, end, req.DeviceIDs)
+		return h.attendanceService.ExportOvertimeTXT(ctx, start, end, req.DeviceIDs)
 	default: // attendance
-		result, err = h.attendanceService.ExportAttendanceTXT(ctx, start, end, req.DeviceIDs)
+		return h.attendanceService.ExportAttendanceTXT(ctx, start, end, req.DeviceIDs)
 	}
+}
 
+func (h *ConfigHandler) ExportTXTFile(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+
+	req := decodeExportTXTRequest(r)
+	result, err := h.runExportTXT(ctx, req)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Export failed: %v", err), http.StatusInternalServerError)
 		return
@@ -651,8 +657,9 @@ func parseTimeRange(r *http.Request) (time.Time, time.Time) {
 }
 
 func parseExplicitTimeRange(startStr, endStr string) (time.Time, time.Time) {
-	now := time.Now()
-	startTime := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	bkk := model.GetBangkokLocation()
+	now := time.Now().In(bkk)
+	startTime := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, bkk)
 	endTime := now
 
 	formats := []string{
@@ -665,7 +672,7 @@ func parseExplicitTimeRange(startStr, endStr string) (time.Time, time.Time) {
 
 	if startStr != "" {
 		for _, f := range formats {
-			if t, err := time.ParseInLocation(f, strings.TrimSpace(startStr), now.Location()); err == nil {
+			if t, err := time.ParseInLocation(f, strings.TrimSpace(startStr), bkk); err == nil {
 				startTime = t
 				break
 			}
@@ -673,7 +680,7 @@ func parseExplicitTimeRange(startStr, endStr string) (time.Time, time.Time) {
 	}
 	if endStr != "" {
 		for _, f := range formats {
-			if t, err := time.ParseInLocation(f, strings.TrimSpace(endStr), now.Location()); err == nil {
+			if t, err := time.ParseInLocation(f, strings.TrimSpace(endStr), bkk); err == nil {
 				endTime = t
 				break
 			}
@@ -687,6 +694,7 @@ func normalizeTimeStr(val string) string {
 	if val == "" {
 		return ""
 	}
+	bkk := model.GetBangkokLocation()
 	formats := []string{
 		time.RFC3339,
 		"2006-01-02T15:04:05",
@@ -695,7 +703,7 @@ func normalizeTimeStr(val string) string {
 		"2006-01-02 15:04",
 	}
 	for _, fmtStr := range formats {
-		if t, err := time.ParseInLocation(fmtStr, val, time.Local); err == nil {
+		if t, err := time.ParseInLocation(fmtStr, val, bkk); err == nil {
 			return t.Format(time.RFC3339)
 		}
 	}

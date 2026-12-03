@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/putteror/sea-value/internal/config"
+	"github.com/putteror/sea-value/internal/core/model"
 	"github.com/putteror/sea-value/internal/core/service"
 	"github.com/robfig/cron/v3"
 )
@@ -28,11 +29,12 @@ func NewScheduler(
 	helpService service.HelpSyncService,
 	peopleService service.PeopleImportService,
 ) *Scheduler {
+	bkk := model.GetBangkokLocation()
 	parser := cron.NewParser(
 		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor,
 	)
 	return &Scheduler{
-		cron:              cron.New(cron.WithParser(parser)),
+		cron:              cron.New(cron.WithParser(parser), cron.WithLocation(bkk)),
 		cfg:               cfg,
 		attendanceService: attendanceService,
 		helpService:       helpService,
@@ -144,11 +146,12 @@ func (s *Scheduler) Stop() {
 func (s *Scheduler) Reload() error {
 	s.Stop()
 
+	bkk := model.GetBangkokLocation()
 	parser := cron.NewParser(
 		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor,
 	)
 	s.mu.Lock()
-	s.cron = cron.New(cron.WithParser(parser))
+	s.cron = cron.New(cron.WithParser(parser), cron.WithLocation(bkk))
 	s.mu.Unlock()
 
 	return s.Start()

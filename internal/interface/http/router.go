@@ -45,6 +45,10 @@ func (r *Router) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/sync/all", r.configHandler.TriggerSyncAll)
 	mux.HandleFunc("/api/sync/continue", r.configHandler.TriggerContinueSync)
 	mux.HandleFunc("/api/sync/export-txt", r.configHandler.ExportTXTFile)
+	mux.HandleFunc("/api/sync/export-txt/start", r.configHandler.StartExportTXT)
+	mux.HandleFunc("/api/sync/export-txt/status", r.configHandler.GetExportTXTStatus)
+	mux.HandleFunc("/api/sync/export-txt/download", r.configHandler.DownloadExportTXT)
+	mux.HandleFunc("/api/sync/export-txt/cancel", r.configHandler.CancelExportTXT)
 
 	// 4. Test Fetch & Connection Endpoints (Preview only)
 	mux.HandleFunc("/api/test/attendance", r.configHandler.TestFetchAttendance)

@@ -19,6 +19,7 @@ type DeviceService interface {
 	UpdateDevicesConfig(ctx context.Context, devices []model.DeviceItem, targetNames, targetIDs []string, initialLookbackHours, maxLookbackDays *int) error
 	SetDeviceWatermarks(ctx context.Context, deviceID string, attTime, helpTime *string) error
 	IsOTDevice(deviceName, deviceID string, deviceCode ...string) bool
+	IsHelpDevice(deviceName, deviceID string, deviceCode ...string) bool
 }
 
 type deviceServiceImpl struct {
@@ -77,6 +78,34 @@ func (s *deviceServiceImpl) IsOTDevice(deviceName, deviceID string, deviceCode .
 			if code != "" && (strings.EqualFold(code, tName) || strings.Contains(lowerCode, lowerTarget)) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// IsHelpDevice checks whether a device is marked as a dedicated Help device in devices.json
+func (s *deviceServiceImpl) IsHelpDevice(deviceName, deviceID string, deviceCode ...string) bool {
+	code := ""
+	if len(deviceCode) > 0 {
+		code = deviceCode[0]
+	}
+	trimmedID := strings.TrimSpace(deviceID)
+	trimmedCode := strings.TrimSpace(code)
+	trimmedName := strings.TrimSpace(deviceName)
+
+	for _, d := range s.cfg.GetDevices() {
+		if !d.IsHelp {
+			continue
+		}
+		if trimmedID != "" && d.ID != "" && strings.EqualFold(trimmedID, strings.TrimSpace(d.ID)) {
+			return true
+		}
+		dCode := strings.TrimSpace(d.GetCode())
+		if trimmedCode != "" && dCode != "" && strings.EqualFold(trimmedCode, dCode) {
+			return true
+		}
+		if trimmedName != "" && d.Name != "" && strings.EqualFold(trimmedName, strings.TrimSpace(d.Name)) {
+			return true
 		}
 	}
 	return false
@@ -144,6 +173,7 @@ func (s *deviceServiceImpl) SyncDevicesFromCentAccess(ctx context.Context) ([]mo
 
 		if found {
 			d.IsOT = old.IsOT
+			d.IsHelp = old.IsHelp
 			d.Enabled = old.Enabled
 			d.AttendanceLastSyncTime = old.AttendanceLastSyncTime
 			d.HelpLastSyncTime = old.HelpLastSyncTime

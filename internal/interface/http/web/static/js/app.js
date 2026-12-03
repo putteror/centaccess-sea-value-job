@@ -480,7 +480,70 @@ function openTimeRangeModal(mode, service = 'all') {
   document.getElementById('timeRangeModal').classList.remove('hidden');
 }
 
+let activeExportJobId = null;
+let exportCancelledByUser = false;
+
+function updateExportProgressUI(page, totalPage, fetched, total) {
+  const bar = document.getElementById('exportProgressBar');
+  const pctEl = document.getElementById('exportProgressPercent');
+  const textEl = document.getElementById('exportProgressText');
+
+  if (totalPage > 0) {
+    const pct = Math.min(99, Math.round((page / totalPage) * 100));
+    if (bar) {
+      bar.classList.remove('animate-pulse');
+      bar.style.width = `${pct}%`;
+    }
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (textEl) {
+      const countInfo = total > 0 ? ` (${fetched.toLocaleString()} / ${total.toLocaleString()} รายการ)` : ` (${fetched.toLocaleString()} รายการ)`;
+      textEl.textContent = `กำลังดึง Batch ${page} / ${totalPage}${countInfo}`;
+    }
+  } else if (page > 0) {
+    if (bar) {
+      bar.classList.add('animate-pulse');
+      bar.style.width = '50%';
+    }
+    if (pctEl) pctEl.textContent = '...';
+    if (textEl) {
+      textEl.textContent = `กำลังดึง Batch ${page} (${fetched.toLocaleString()} รายการ)...`;
+    }
+  } else {
+    if (bar) {
+      bar.classList.add('animate-pulse');
+      bar.style.width = '10%';
+    }
+    if (pctEl) pctEl.textContent = '0%';
+    if (textEl) textEl.textContent = 'กำลังตรวจสอบจำนวน Batch ทั้งหมด (Batch 1)...';
+  }
+}
+
+function setExportLoadingState(isLoading) {
+  const submitBtn = document.getElementById('trModalSubmitBtn');
+  const submitText = document.getElementById('trModalSubmitText');
+  const statusEl = document.getElementById('exportLoadingStatus');
+  if (submitBtn) {
+    submitBtn.disabled = isLoading;
+  }
+  if (submitText) {
+    submitText.textContent = isLoading ? 'Exporting...' : 'Export TXT';
+  }
+  if (statusEl) {
+    statusEl.classList.toggle('hidden', !isLoading);
+  }
+  if (isLoading) {
+    updateExportProgressUI(0, 0, 0, 0);
+  }
+}
+
 function closeTimeRangeModal() {
+  if (activeExportJobId) {
+    const jobIdToCancel = activeExportJobId;
+    exportCancelledByUser = true;
+    activeExportJobId = null;
+    fetch(`/api/sync/export-txt/cancel?jobId=${encodeURIComponent(jobIdToCancel)}`, { method: 'POST' }).catch(() => {});
+  }
+  setExportLoadingState(false);
   document.getElementById('timeRangeModal').classList.add('hidden');
 }
 
@@ -508,7 +571,6 @@ function submitTimeRangeModal() {
     const checkedBoxes = document.querySelectorAll('.export-dev-checkbox:checked');
     const selectedDeviceIds = Array.from(checkedBoxes).map(cb => cb.value);
 
-    closeTimeRangeModal();
     executeIndependentExport(targetService, startVal, endVal, selectedDeviceIds);
   } else {
     // Continue sync
@@ -520,14 +582,10 @@ function submitTimeRangeModal() {
   }
 }
 
-// Execute Independent TXT Export (Direct Browser Download, No Server Save, No Watermark change)
+// Execute Independent TXT Export with real-time batch progress bar
 async function executeIndependentExport(service, startVal, endVal, deviceIds) {
-  const submitBtn = document.getElementById('trModalSubmitBtn');
-  const origHTML = submitBtn ? submitBtn.innerHTML : '';
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span>Exporting...</span>';
-  }
+  exportCancelledByUser = false;
+  setExportLoadingState(true);
 
   const rangeLabel = startVal && endVal ? ` (${startVal.replace('T', ' ')} - ${endVal.replace('T', ' ')})` : '';
   log(`Exporting .txt for ${service}${rangeLabel}...`, 'running');
@@ -540,19 +598,73 @@ async function executeIndependentExport(service, startVal, endVal, deviceIds) {
       deviceIds: deviceIds
     };
 
-    const res = await fetch('/api/sync/export-txt', {
+    // 1. Start async export job
+    const startRes = await fetch('/api/sync/export-txt/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
 
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(errText || `HTTP ${res.status}`);
+    if (!startRes.ok) {
+      const errText = await startRes.text();
+      throw new Error(errText || `HTTP ${startRes.status}`);
     }
 
-    let filename = `${service}_export.txt`;
-    const disposition = res.headers.get('Content-Disposition');
+    const startData = await startRes.json();
+    const jobId = startData.jobId;
+    activeExportJobId = jobId;
+
+    // 2. Poll progress until done / error / cancelled
+    let statusData = null;
+    while (true) {
+      if (exportCancelledByUser || activeExportJobId !== jobId) {
+        log(`Export cancelled by user.`, 'info');
+        return;
+      }
+
+      const statusRes = await fetch(`/api/sync/export-txt/status?jobId=${encodeURIComponent(jobId)}`);
+      if (!statusRes.ok) {
+        const errText = await statusRes.text();
+        throw new Error(errText || `Status check failed (HTTP ${statusRes.status})`);
+      }
+
+      statusData = await statusRes.json();
+      updateExportProgressUI(statusData.page || 0, statusData.totalPage || 0, statusData.fetched || 0, statusData.total || 0);
+
+      if (statusData.status === 'done') {
+        break;
+      }
+      if (statusData.status === 'error') {
+        throw new Error(statusData.error || 'Export failed');
+      }
+      if (statusData.status === 'cancelled') {
+        log(`Export cancelled by user.`, 'info');
+        return;
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 400));
+    }
+
+    // Set progress bar to 100% before download
+    const bar = document.getElementById('exportProgressBar');
+    const pctEl = document.getElementById('exportProgressPercent');
+    const textEl = document.getElementById('exportProgressText');
+    if (bar) {
+      bar.classList.remove('animate-pulse');
+      bar.style.width = '100%';
+    }
+    if (pctEl) pctEl.textContent = '100%';
+    if (textEl) textEl.textContent = 'กำลังดาวน์โหลดไฟล์ .txt...';
+
+    // 3. Download generated file
+    const dlRes = await fetch(`/api/sync/export-txt/download?jobId=${encodeURIComponent(jobId)}`);
+    if (!dlRes.ok) {
+      const errText = await dlRes.text();
+      throw new Error(errText || `Download failed (HTTP ${dlRes.status})`);
+    }
+
+    let filename = statusData?.filename || `${service}_export.txt`;
+    const disposition = dlRes.headers.get('Content-Disposition');
     if (disposition && disposition.includes('filename=')) {
       const match = disposition.match(/filename="?([^";]+)"?/);
       if (match && match[1]) {
@@ -560,7 +672,7 @@ async function executeIndependentExport(service, startVal, endVal, deviceIds) {
       }
     }
 
-    const blob = await res.blob();
+    const blob = await dlRes.blob();
     const blobUrl = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = blobUrl;
@@ -571,16 +683,20 @@ async function executeIndependentExport(service, startVal, endVal, deviceIds) {
     link.remove();
 
     const sizeKB = (blob.size / 1024).toFixed(1);
-    log(`Downloaded ${filename} (${sizeKB} KB) successfully.`, 'success');
+    log(`Downloaded ${filename} (${sizeKB} KB, ${statusData?.recordCount ?? 0} records) successfully.`, 'success');
     showToast(`Downloaded ${filename}`, true);
+
+    activeExportJobId = null;
+    closeTimeRangeModal();
   } catch (err) {
+    if (exportCancelledByUser) {
+      return;
+    }
     log(`Export error: ${err.message}`, 'error');
     showToast(`Export failed: ${err.message}`, false);
   } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.innerHTML = origHTML;
-    }
+    activeExportJobId = null;
+    setExportLoadingState(false);
   }
 }
 
@@ -699,7 +815,8 @@ function renderDeviceRegistry() {
   const query = deviceSearchQuery.toLowerCase().trim();
   const filtered = devices.filter((d) => {
     if (activeDeviceFilter === 'ot' && !d.isOt) return false;
-    if (activeDeviceFilter === 'normal' && d.isOt) return false;
+    if (activeDeviceFilter === 'help' && !d.isHelp) return false;
+    if (activeDeviceFilter === 'normal' && (d.isOt || d.isHelp)) return false;
 
     if (!query) return true;
     const devCode = d.accessControlDeviceCode || d.code || '';
@@ -713,7 +830,8 @@ function renderDeviceRegistry() {
   // Calculate stats
   const total = devices.length;
   const otCount = devices.filter(d => d.isOt).length;
-  const normalCount = devices.filter(d => !d.isOt).length;
+  const helpCount = devices.filter(d => d.isHelp).length;
+  const normalCount = devices.filter(d => !d.isOt && !d.isHelp).length;
   const activeCount = devices.filter(d => d.enabled !== false).length;
 
   document.getElementById('stat-total-devices').textContent = total;
@@ -723,9 +841,11 @@ function renderDeviceRegistry() {
 
   document.getElementById('dev-tab-count-all').textContent = total;
   document.getElementById('dev-tab-count-ot').textContent = otCount;
+  const helpTabCountEl = document.getElementById('dev-tab-count-help');
+  if (helpTabCountEl) helpTabCountEl.textContent = helpCount;
   document.getElementById('dev-tab-count-normal').textContent = normalCount;
 
-  document.getElementById('devSummaryBadge').textContent = `${otCount} OT Gates / ${total} Total Registered`;
+  document.getElementById('devSummaryBadge').textContent = `${otCount} OT / ${helpCount} Help / ${total} Total`;
 
   const navDevBadge = document.getElementById('navDevCountBadge');
   if (navDevBadge) {
@@ -742,7 +862,8 @@ function renderDeviceRegistry() {
   }
 
   container.innerHTML = filtered.map((d) => {
-    const isOt = d.isOt;
+    const isOt = !!d.isOt;
+    const isHelp = !!d.isHelp;
     const isEnabled = d.enabled !== false;
     const statusBadge = d.status 
       ? `<span class="text-[10px] text-emerald-700 font-medium bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">${d.status}</span>` 
@@ -774,15 +895,17 @@ function renderDeviceRegistry() {
       ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Code: ${devCode}</span>`
       : '';
 
-    const otBadge = isOt
-      ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">OT Gate</span>'
-      : '<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Standard</span>';
+    const otBadge = isHelp
+      ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200">Help Device</span>'
+      : (isOt
+        ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">OT Gate</span>'
+        : '<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">Standard</span>');
 
     return `
       <div class="bg-white hover:border-slate-300 border border-slate-200 rounded-xl p-4 transition-colors shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 select-none ${!isEnabled ? 'opacity-60 bg-slate-50/50' : ''}">
         
         <div class="flex items-start gap-3 min-w-0">
-          <div class="w-9 h-9 rounded-lg ${isOt ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200'} border flex items-center justify-center shrink-0 mt-0.5">
+          <div class="w-9 h-9 rounded-lg ${isHelp ? 'bg-teal-50 text-teal-700 border-teal-200' : (isOt ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200')} border flex items-center justify-center shrink-0 mt-0.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"></path>
             </svg>
@@ -830,6 +953,14 @@ function renderDeviceRegistry() {
             <span>Is OT</span>
           </label>
 
+          <!-- Help Switch -->
+          <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
+            isHelp ? 'bg-teal-50 border-teal-200 text-teal-800' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+          }" title="Exclude this dedicated Help device from Attendance & OT files">
+            <input type="checkbox" onchange="toggleDeviceHelp('${d.id}', this.checked)" class="rounded text-teal-600 focus:ring-teal-500" ${isHelp ? 'checked' : ''}>
+            <span>Is Help</span>
+          </label>
+
           <!-- Enable Switch -->
           <label class="relative inline-flex items-center cursor-pointer px-1" title="Enable/Disable this device in sync">
             <input type="checkbox" onchange="toggleDeviceEnabled('${d.id}', this.checked)" class="sr-only peer" ${isEnabled ? 'checked' : ''}>
@@ -853,7 +984,7 @@ function filterDeviceRegistry(query) {
 
 function filterDeviceTab(tab) {
   activeDeviceFilter = tab;
-  ['all', 'ot', 'normal'].forEach(t => {
+  ['all', 'ot', 'help', 'normal'].forEach(t => {
     const el = document.getElementById(`dev-tab-${t}`);
     if (el) {
       if (t === tab) {
@@ -870,6 +1001,20 @@ function toggleDeviceOT(devId, isOt) {
   const d = devices.find(item => item.id === devId);
   if (d) {
     d.isOt = isOt;
+    if (isOt) {
+      d.isHelp = false;
+    }
+    renderDeviceRegistry();
+  }
+}
+
+function toggleDeviceHelp(devId, isHelp) {
+  const d = devices.find(item => item.id === devId);
+  if (d) {
+    d.isHelp = isHelp;
+    if (isHelp) {
+      d.isOt = false;
+    }
     renderDeviceRegistry();
   }
 }
@@ -885,6 +1030,9 @@ function toggleDeviceEnabled(devId, enabled) {
 function bulkSetOT(isOt) {
   devices.forEach(d => {
     d.isOt = isOt;
+    if (isOt) {
+      d.isHelp = false;
+    }
   });
   renderDeviceRegistry();
 }

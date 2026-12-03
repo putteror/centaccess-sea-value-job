@@ -87,6 +87,41 @@ func isOTDevice(deviceName, deviceID, deviceCode string, targetNames, targetIDs,
 	return false
 }
 
+func isHelpDevice(deviceName, deviceID, deviceCode string, helpLookup map[string]bool) bool {
+	if len(helpLookup) == 0 {
+		return false
+	}
+	if id := strings.ToLower(strings.TrimSpace(deviceID)); id != "" && helpLookup[id] {
+		return true
+	}
+	if code := strings.ToLower(strings.TrimSpace(deviceCode)); code != "" && helpLookup[code] {
+		return true
+	}
+	if name := strings.ToLower(strings.TrimSpace(deviceName)); name != "" && helpLookup[name] {
+		return true
+	}
+	return false
+}
+
+func buildHelpDeviceLookup(devices []model.DeviceItem) map[string]bool {
+	lookup := make(map[string]bool)
+	for _, d := range devices {
+		if !d.IsHelp {
+			continue
+		}
+		if id := strings.ToLower(strings.TrimSpace(d.ID)); id != "" {
+			lookup[id] = true
+		}
+		if code := strings.ToLower(strings.TrimSpace(d.GetCode())); code != "" {
+			lookup[code] = true
+		}
+		if name := strings.ToLower(strings.TrimSpace(d.Name)); name != "" {
+			lookup[name] = true
+		}
+	}
+	return lookup
+}
+
 func (s *attendanceSyncServiceImpl) SyncAttendance(ctx context.Context, start time.Time, end time.Time, updateWatermark bool) error {
 	now := time.Now()
 	if end.IsZero() {
@@ -138,9 +173,11 @@ func (s *attendanceSyncServiceImpl) SyncAttendance(ctx context.Context, start ti
 	deviceMaxTimes := make(map[string]time.Time)
 
 	// Build map of existing attendance last sync times and code lookup per device
+	allDevices := s.cfg.GetDevices()
+	helpDeviceLookup := buildHelpDeviceLookup(allDevices)
 	deviceLastSyncMap := make(map[string]time.Time)
 	deviceCodeLookup := make(map[string]string)
-	for _, d := range s.cfg.GetDevices() {
+	for _, d := range allDevices {
 		code := d.GetCode()
 		if code != "" {
 			if d.ID != "" {
@@ -231,6 +268,16 @@ func (s *attendanceSyncServiceImpl) SyncAttendance(ctx context.Context, start ti
 			deviceMaxTimes[devName] = r.RecordTime
 		}
 
+		// Exclude dedicated Help devices from both Attendance and Overtime files
+		if isHelpDevice(r.AccessControlDeviceName, r.AccessControlDeviceID, r.AccessControlDeviceCode, helpDeviceLookup) {
+			continue
+		}
+
+		// Skip records without a PersonCode so they are not written to .txt files
+		if strings.TrimSpace(r.PersonCode) == "" {
+			continue
+		}
+
 		if isOTDevice(r.AccessControlDeviceName, r.AccessControlDeviceID, r.AccessControlDeviceCode, otNames, otIDs, otCodes) {
 			overtimeRecords = append(overtimeRecords, r)
 		} else {
@@ -286,11 +333,12 @@ func (s *attendanceSyncServiceImpl) ExportOvertimeTXT(ctx context.Context, start
 
 func (s *attendanceSyncServiceImpl) exportAccessRecordsTXT(ctx context.Context, isOvertime bool, start, end time.Time, deviceIDs []string) (*ExportResult, error) {
 	bkk := model.GetBangkokLocation()
+	now := time.Now().In(bkk)
 	if start.IsZero() {
-		start = time.Now().In(bkk).Truncate(24 * time.Hour)
+		start = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, bkk)
 	}
 	if end.IsZero() {
-		end = time.Now().In(bkk)
+		end = now
 	}
 
 	allRecords, err := s.apiClient.FetchAccessRecords(ctx, start, end)
@@ -319,8 +367,10 @@ func (s *attendanceSyncServiceImpl) exportAccessRecordsTXT(ctx context.Context, 
 		otCodes = s.cfg.Jobs.Attendance.ExcludeDeviceCodes
 	}
 
+	exportDevices := s.cfg.GetDevices()
+	helpDeviceLookup := buildHelpDeviceLookup(exportDevices)
 	deviceCodeLookup := make(map[string]string)
-	for _, d := range s.cfg.GetDevices() {
+	for _, d := range exportDevices {
 		code := d.GetCode()
 		if code != "" {
 			if d.ID != "" {
@@ -334,8 +384,11 @@ func (s *attendanceSyncServiceImpl) exportAccessRecordsTXT(ctx context.Context, 
 
 	var filteredRecords []model.AccessRecord
 	for _, r := range allRecords {
-		// Filter to only include successful access records
+		// Filter to only include successful access records with a PersonCode
 		if r.Result != "" && !strings.EqualFold(strings.TrimSpace(r.Result), "SUCCESS") {
+			continue
+		}
+		if strings.TrimSpace(r.PersonCode) == "" {
 			continue
 		}
 
@@ -352,6 +405,11 @@ func (s *attendanceSyncServiceImpl) exportAccessRecordsTXT(ctx context.Context, 
 		devCode := strings.TrimSpace(r.AccessControlDeviceCode)
 
 		if len(deviceFilterMap) > 0 && !deviceFilterMap[devID] && !deviceFilterMap[devCode] && !deviceFilterMap[devName] {
+			continue
+		}
+
+		// Exclude dedicated Help devices from both Attendance and Overtime exports
+		if isHelpDevice(r.AccessControlDeviceName, r.AccessControlDeviceID, r.AccessControlDeviceCode, helpDeviceLookup) {
 			continue
 		}
 

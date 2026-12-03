@@ -44,10 +44,7 @@ func FormatAccessRecordsToTXT(records []AccessRecord) string {
 	for _, r := range sortedRecords {
 		personIdentifier := strings.TrimSpace(r.PersonCode)
 		if personIdentifier == "" {
-			personIdentifier = strings.TrimSpace(r.PersonID)
-		}
-		if personIdentifier == "" {
-			personIdentifier = "0000000000"
+			continue
 		}
 
 		recTimeBkk := r.RecordTime.In(bkk)
@@ -65,7 +62,7 @@ func FormatAccessRecordsToTXT(records []AccessRecord) string {
 			deviceIdentifier = "UNKNOWN"
 		}
 
-		sb.WriteString(fmt.Sprintf("%s %s %s %s\n", personIdentifier, scanDate, scanTime, deviceIdentifier))
+		sb.WriteString(fmt.Sprintf("%s %s %s %s\r\n", personIdentifier, scanDate, scanTime, deviceIdentifier))
 	}
 	return sb.String()
 }
@@ -115,10 +112,7 @@ func FormatHelpRecordsToTXT(records []HelpRecord, fallbackDate time.Time) string
 
 		personIdentifier := strings.TrimSpace(r.PersonCode)
 		if personIdentifier == "" {
-			personIdentifier = strings.TrimSpace(r.PersonID)
-		}
-		if personIdentifier == "" {
-			personIdentifier = "0000000000"
+			continue
 		}
 
 		checkInDate := fallbackDate.In(bkk).Format("20060102")
@@ -162,7 +156,7 @@ func FormatHelpRecordsToTXT(records []HelpRecord, fallbackDate time.Time) string
 			helpDepartment = "0000000000"
 		}
 
-		sb.WriteString(fmt.Sprintf("%s %s %s %s %s %s %s\n",
+		sb.WriteString(fmt.Sprintf("%s %s %s %s %s %s %s\r\n",
 			personIdentifier,
 			checkInDate,
 			checkInTime,

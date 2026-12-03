@@ -114,6 +114,19 @@ func (c *CentAccessAPIClient) FetchAccessRecords(ctx context.Context, start time
 		if totalPage == 0 {
 			totalPage = raw.Pagination.TotalPage
 		}
+		total := raw.Page.Total
+		if total == 0 {
+			total = raw.Pagination.Total
+		}
+
+		if cb := model.ProgressFromContext(ctx); cb != nil {
+			cb(model.FetchProgress{
+				Page:      page,
+				TotalPage: totalPage,
+				Fetched:   len(allRecords),
+				Total:     total,
+			})
+		}
 
 		// Stop when no data or reached final page
 		if len(raw.Data) == 0 || (totalPage > 0 && page >= totalPage) || len(raw.Data) < limit {

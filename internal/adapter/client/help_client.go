@@ -98,6 +98,7 @@ func (c *CentAccessAPIClient) FetchHelpRecords(ctx context.Context, start time.T
 		// Shape 1: { "data": [...], "page": { ... } }
 		var pageRecords []model.HelpRecord
 		var totalPage int
+		var total int
 
 		var shape1 struct {
 			Data []model.HelpRecord `json:"data"`
@@ -108,8 +109,10 @@ func (c *CentAccessAPIClient) FetchHelpRecords(ctx context.Context, start time.T
 				TotalPage int `json:"totalPage"`
 			} `json:"page"`
 			Pagination struct {
+				Total     int `json:"total"`
 				TotalPage int `json:"totalPage"`
 			} `json:"pagination"`
+			Total     int `json:"total"`
 			TotalPage int `json:"totalPage"`
 		}
 
@@ -122,14 +125,23 @@ func (c *CentAccessAPIClient) FetchHelpRecords(ctx context.Context, start time.T
 			if totalPage == 0 {
 				totalPage = shape1.TotalPage
 			}
+			total = shape1.Page.Total
+			if total == 0 {
+				total = shape1.Pagination.Total
+			}
+			if total == 0 {
+				total = shape1.Total
+			}
 		} else {
 			// Shape 2: { "data": { "items": [...] } }
 			var shape2 struct {
 				Data struct {
 					Items      []model.HelpRecord `json:"items"`
 					Pagination struct {
+						Total     int `json:"total"`
 						TotalPage int `json:"totalPage"`
 					} `json:"pagination"`
+					Total     int `json:"total"`
 					TotalPage int `json:"totalPage"`
 				} `json:"data"`
 			}
@@ -138,6 +150,10 @@ func (c *CentAccessAPIClient) FetchHelpRecords(ctx context.Context, start time.T
 				totalPage = shape2.Data.Pagination.TotalPage
 				if totalPage == 0 {
 					totalPage = shape2.Data.TotalPage
+				}
+				total = shape2.Data.Pagination.Total
+				if total == 0 {
+					total = shape2.Data.Total
 				}
 			} else {
 				// Shape 3: { "data": { "records": [...] } }
@@ -161,6 +177,15 @@ func (c *CentAccessAPIClient) FetchHelpRecords(ctx context.Context, start time.T
 		}
 
 		allRecords = append(allRecords, pageRecords...)
+
+		if cb := model.ProgressFromContext(ctx); cb != nil {
+			cb(model.FetchProgress{
+				Page:      page,
+				TotalPage: totalPage,
+				Fetched:   len(allRecords),
+				Total:     total,
+			})
+		}
 
 		if len(pageRecords) == 0 || (totalPage > 0 && page >= totalPage) || len(pageRecords) < limit {
 			break

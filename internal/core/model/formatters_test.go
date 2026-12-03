@@ -33,7 +33,10 @@ func TestFormatAccessRecordsToTXTSorting(t *testing.T) {
 	}
 
 	output := FormatAccessRecordsToTXT(records)
-	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if !strings.HasSuffix(output, "\r\n") {
+		t.Errorf("expected output to end with CRLF (\\r\\n), got %q", output)
+	}
+	lines := strings.Split(strings.TrimRight(output, "\r\n"), "\r\n")
 	if len(lines) != 3 {
 		t.Fatalf("expected 3 lines, got %d", len(lines))
 	}
@@ -93,7 +96,10 @@ func TestFormatHelpRecordsToTXTSorting(t *testing.T) {
 	}
 
 	output := FormatHelpRecordsToTXT(records, time.Time{})
-	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if !strings.HasSuffix(output, "\r\n") {
+		t.Errorf("expected output to end with CRLF (\\r\\n), got %q", output)
+	}
+	lines := strings.Split(strings.TrimRight(output, "\r\n"), "\r\n")
 	if len(lines) != 3 {
 		t.Fatalf("expected 3 lines, got %d", len(lines))
 	}
@@ -183,4 +189,68 @@ func TestGenerateTXTFilename(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatAccessRecordsToTXTSkipEmptyPersonCode(t *testing.T) {
+	bkk := GetBangkokLocation()
+	recTime := time.Date(2026, 12, 3, 8, 30, 0, 0, bkk)
+
+	records := []AccessRecord{
+		{
+			PersonID:                "uuid-without-code",
+			PersonCode:              "",
+			RecordTime:              recTime,
+			AccessControlDeviceName: "Gate A",
+		},
+		{
+			PersonID:                "uuid-whitespace-code",
+			PersonCode:              "   ",
+			RecordTime:              recTime,
+			AccessControlDeviceName: "Gate A",
+		},
+		{
+			PersonID:                "uuid-with-code",
+			PersonCode:              "EMP001",
+			RecordTime:              recTime,
+			AccessControlDeviceName: "Gate A",
+		},
+	}
+
+	output := FormatAccessRecordsToTXT(records)
+	expected := "EMP001 20261203 083000 Gate A\r\n"
+	if output != expected {
+		t.Errorf("expected %q, got %q", expected, output)
+	}
+}
+
+func TestFormatHelpRecordsToTXTSkipEmptyPersonCode(t *testing.T) {
+	bkk := GetBangkokLocation()
+	inTime := time.Date(2026, 12, 3, 8, 30, 0, 0, bkk)
+	outTime := time.Date(2026, 12, 3, 17, 30, 0, 0, bkk)
+
+	records := []HelpRecord{
+		{
+			PersonID:                "3e698012-11d9-4328-a15e-730211a6363c",
+			PersonCode:              "",
+			CheckInTime:             &inTime,
+			CheckOutTime:            &outTime,
+			AccessControlDeviceName: "Gate Help",
+			HelpDepartment:          "C-1111",
+		},
+		{
+			PersonID:                "uuid-with-code",
+			PersonCode:              "EMP002",
+			CheckInTime:             &inTime,
+			CheckOutTime:            &outTime,
+			AccessControlDeviceName: "Gate Help",
+			HelpDepartment:          "C-1111",
+		},
+	}
+
+	output := FormatHelpRecordsToTXT(records, time.Time{})
+	expected := "EMP002 20261203 083000 20261203 173000 Gate Help C-1111\r\n"
+	if output != expected {
+		t.Errorf("expected %q, got %q", expected, output)
+	}
+}
+
 

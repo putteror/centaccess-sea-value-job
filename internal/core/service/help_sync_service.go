@@ -103,6 +103,9 @@ func (s *helpSyncServiceImpl) SyncHelp(ctx context.Context, start time.Time, end
 		if !r.HasCheckInAndOut() {
 			continue
 		}
+		if strings.TrimSpace(r.PersonCode) == "" {
+			continue
+		}
 
 		devID := strings.TrimSpace(r.AccessControlDeviceID)
 		devName := strings.TrimSpace(r.AccessControlDeviceName)
@@ -161,6 +164,11 @@ func (s *helpSyncServiceImpl) SyncHelp(ctx context.Context, start time.Time, end
 		if devName != "" && !recTime.IsZero() && recTime.After(deviceMaxTimes[devName]) {
 			deviceMaxTimes[devName] = recTime
 		}
+
+		// Skip records without a PersonCode so they are not written to .txt files
+		if strings.TrimSpace(r.PersonCode) == "" {
+			continue
+		}
 		validRecords = append(validRecords, r)
 	}
 
@@ -184,11 +192,12 @@ func (s *helpSyncServiceImpl) SyncHelp(ctx context.Context, start time.Time, end
 
 func (s *helpSyncServiceImpl) ExportHelpTXT(ctx context.Context, start, end time.Time, deviceIDs []string) (*ExportResult, error) {
 	bkk := model.GetBangkokLocation()
+	now := time.Now().In(bkk)
 	if start.IsZero() {
-		start = time.Now().In(bkk).Truncate(24 * time.Hour)
+		start = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, bkk)
 	}
 	if end.IsZero() {
-		end = time.Now().In(bkk)
+		end = now
 	}
 
 	records, err := s.apiClient.FetchHelpRecords(ctx, start, end)
@@ -220,6 +229,9 @@ func (s *helpSyncServiceImpl) ExportHelpTXT(ctx context.Context, start, end time
 	var validRecords []model.HelpRecord
 	for _, r := range records {
 		if !r.HasCheckInAndOut() {
+			continue
+		}
+		if strings.TrimSpace(r.PersonCode) == "" {
 			continue
 		}
 

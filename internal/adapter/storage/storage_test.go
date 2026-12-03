@@ -63,7 +63,7 @@ func TestStorageFileFormatting(t *testing.T) {
 			t.Fatalf("ReadFile error: %v", err)
 		}
 
-		expected := "6103510013 20250623 101800 U1-IN-BB-01\n6103510013 20250623 191800 U1-IN-BB-01\n"
+		expected := "6103510013 20250623 101800 U1-IN-BB-01\r\n6103510013 20250623 191800 U1-IN-BB-01\r\n"
 		if string(content) != expected {
 			t.Errorf("Attendance content mismatch.\nGot:\n%s\nWant:\n%s", string(content), expected)
 		}
@@ -101,7 +101,7 @@ func TestStorageFileFormatting(t *testing.T) {
 			t.Fatalf("ReadFile error: %v", err)
 		}
 
-		expected := "6103510013 20250623 101800 U1-OT-BB-01\n6103510013 20250623 191800 U1-OT-BB-01\n"
+		expected := "6103510013 20250623 101800 U1-OT-BB-01\r\n6103510013 20250623 191800 U1-OT-BB-01\r\n"
 		if string(content) != expected {
 			t.Errorf("Overtime content mismatch.\nGot:\n%s\nWant:\n%s", string(content), expected)
 		}
@@ -142,7 +142,7 @@ func TestStorageFileFormatting(t *testing.T) {
 			t.Fatalf("ReadFile error: %v", err)
 		}
 
-		lines := strings.Split(strings.TrimSpace(string(content)), "\n")
+		lines := strings.Split(strings.TrimSpace(string(content)), "\r\n")
 		if len(lines) != 2 {
 			t.Fatalf("expected 2 lines, got %d", len(lines))
 		}
